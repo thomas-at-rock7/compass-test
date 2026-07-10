@@ -39,6 +39,13 @@ bool emaInitialized = false;
 float headingMin = 0, headingMax = 0;
 bool headingRangeInitialized = false;
 
+// 5-second rolling average heading. Averages the corrected field vector
+// (one entry per printed reading) rather than the angle, so it is
+// well-behaved across the 0/360 degree wrap.
+const int ROLL_SAMPLES = 5000 / PRINT_INTERVAL_MS;
+float rollX[ROLL_SAMPLES], rollY[ROLL_SAMPLES];
+int rollIndex = 0, rollCount = 0;
+
 const char *cardinal(float heading) {
   static const char *dirs[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
   int idx = (int)((heading + 22.5) / 45.0) % 8;
@@ -157,6 +164,8 @@ void loop() {
       runCalibration();
       emaInitialized = false;
       headingRangeInitialized = false;
+      rollCount = 0;
+      rollIndex = 0;
     } else if (cmd == 'r') {
       headingRangeInitialized = false;
       Serial.println("Heading min/max reset.");
@@ -197,6 +206,21 @@ void loop() {
     heading += 360;
   }
 
+  rollX[rollIndex] = x;
+  rollY[rollIndex] = y;
+  rollIndex = (rollIndex + 1) % ROLL_SAMPLES;
+  rollCount = min(rollCount + 1, ROLL_SAMPLES);
+
+  float sumX = 0, sumY = 0;
+  for (int i = 0; i < rollCount; i++) {
+    sumX += rollX[i];
+    sumY += rollY[i];
+  }
+  float avgHeading = atan2(-sumY, sumX) * 180.0 / PI;
+  if (avgHeading < 0) {
+    avgHeading += 360;
+  }
+
   if (!headingRangeInitialized) {
     headingMin = heading;
     headingMax = heading;
@@ -216,7 +240,9 @@ void loop() {
   Serial.print(heading, 1);
   Serial.print(" deg (");
   Serial.print(cardinal(heading));
-  Serial.print(")  Min: ");
+  Serial.print(")  Avg(5s): ");
+  Serial.print(avgHeading, 1);
+  Serial.print("  Min: ");
   Serial.print(headingMin, 1);
   Serial.print(" Max: ");
   Serial.println(headingMax, 1);
