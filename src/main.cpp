@@ -35,6 +35,10 @@ const unsigned long PRINT_INTERVAL_MS = 200;
 float emaX = 0, emaY = 0, emaZ = 0;
 bool emaInitialized = false;
 
+// Min/max of the reported heading since boot or the last 'r' reset.
+float headingMin = 0, headingMax = 0;
+bool headingRangeInitialized = false;
+
 const char *cardinal(float heading) {
   static const char *dirs[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
   int idx = (int)((heading + 22.5) / 45.0) % 8;
@@ -147,9 +151,16 @@ void setup() {
 }
 
 void loop() {
-  if (Serial.available() && Serial.read() == 'c') {
-    runCalibration();
-    emaInitialized = false;
+  if (Serial.available()) {
+    char cmd = Serial.read();
+    if (cmd == 'c') {
+      runCalibration();
+      emaInitialized = false;
+      headingRangeInitialized = false;
+    } else if (cmd == 'r') {
+      headingRangeInitialized = false;
+      Serial.println("Heading min/max reset.");
+    }
   }
 
   sensors_event_t event;
@@ -186,6 +197,15 @@ void loop() {
     heading += 360;
   }
 
+  if (!headingRangeInitialized) {
+    headingMin = heading;
+    headingMax = heading;
+    headingRangeInitialized = true;
+  } else {
+    headingMin = min(headingMin, heading);
+    headingMax = max(headingMax, heading);
+  }
+
   Serial.print("X: ");
   Serial.print(x, 1);
   Serial.print(" Y: ");
@@ -196,7 +216,10 @@ void loop() {
   Serial.print(heading, 1);
   Serial.print(" deg (");
   Serial.print(cardinal(heading));
-  Serial.println(")");
+  Serial.print(")  Min: ");
+  Serial.print(headingMin, 1);
+  Serial.print(" Max: ");
+  Serial.println(headingMax, 1);
 
   delay(SAMPLE_INTERVAL_MS);
 }
